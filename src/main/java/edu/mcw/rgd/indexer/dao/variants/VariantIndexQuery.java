@@ -10,12 +10,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
 
-public class VariantIndexQuery extends MappingSqlQuery {
+public class VariantIndexQuery extends MappingSqlQuery<VariantIndex> {
     public VariantIndexQuery(DataSource ds, String query){
         super(ds, query);
     }
     @Override
-    protected Object mapRow(ResultSet rs, int rowNum) throws SQLException {
+    protected VariantIndex mapRow(ResultSet rs, int rowNum) throws SQLException {
         VariantIndex vi = new VariantIndex();
         vi.setCategory("Variant");
       //  vi.setVariantCategory("Strain Specific Variant");
@@ -36,7 +36,7 @@ public class VariantIndexQuery extends MappingSqlQuery {
         vi.setZygosityStatus(rs.getString("zygosity_status"));
         vi.setGenicStatus(rs.getString("genic_status"));
         vi.setHGVSNAME(rs.getString("rs_id"));
-    //     vi.setAnalysisName(Arrays.asList(rs.getString("analysis_name")));
+      vi.setAnalysisName(Arrays.asList(rs.getString("analysis_name")));
 
         vi.setMapKey(rs.getInt("map_key"));
 
