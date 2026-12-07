@@ -4,19 +4,29 @@ package edu.mcw.rgd.indexer.dao.variants;
 import edu.mcw.rgd.indexer.model.IndexDocument;
 import edu.mcw.rgd.indexer.model.variants.VariantIndex;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 public class VariantIndexingThread extends VariantDao implements Runnable {
+    private final Logger log = LogManager.getLogger("main");
     private final List<Integer> batch;
     private final int mapKey;
+    private final AtomicInteger failedBatches;
 
     VariantDao variantDao=new VariantDao();
 
     public VariantIndexingThread(List<Integer> batch, int mapKey){
+        this(batch, mapKey, new AtomicInteger());
+    }
+
+    public VariantIndexingThread(List<Integer> batch, int mapKey, AtomicInteger failedBatches){
         this.batch=batch;
         this.mapKey=mapKey;
-
+        this.failedBatches=failedBatches;
     }
     @Override
     public void run() {
@@ -25,7 +35,13 @@ public class VariantIndexingThread extends VariantDao implements Runnable {
             List<VariantIndex> indexList = variantDao.getVariantsNewTbaleStructure(mapKey, batch);
             sortVariants(indexList);
         } catch (Exception e) {
-            throw new RuntimeException(e);
+            // ONE bad batch must not kill the whole run: MyThreadPoolExecutor.afterExecute() calls
+            // System.exit(1) on any uncaught exception, which used to throw away hours of indexing.
+            failedBatches.incrementAndGet();
+            String msg = "Variant indexing FAILED for mapKey " + mapKey + ", batch of " + batch.size()
+                    + " starting at variantId " + batch.get(0) + ": " + e.getMessage();
+            System.err.println(msg);
+            log.error(msg, e);
         }
     }
     public void sortVariants(List<VariantIndex> indexList ) throws Exception {

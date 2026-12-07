@@ -39,6 +39,7 @@ import java.sql.Statement;
 import java.util.*;
 import java.util.Map;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Created by jthota on 3/23/2017.
@@ -706,19 +707,34 @@ public class IndexDAO extends AbstractDAO {
     public void indexVariantsFromCarpenovoNewTableStructure() throws Exception{
         VariantDao variantDao=new VariantDao();
         System.out.println("run time processors:"+Runtime.getRuntime().availableProcessors());
- //       ExecutorService executor = Executors.newFixedThreadPool(10 );
-        ExecutorService   executor= new MyThreadPoolExecutor(10,10,0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>());
 
-//        List<CompletableFuture<Void>> futures = new ArrayList<>();
+        // BOUNDED queue + CallerRunsPolicy: batches are handed to the pool only as fast as the workers can
+        // drain them. With an unbounded queue every batch of every chromosome of every species was queued up
+        // front, holding millions of variant ids in memory before the first worker finished.
+        ThreadPoolExecutor executor= new MyThreadPoolExecutor(10,10,0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(100));
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
 
-        List<Integer> speciesKeys = Arrays.asList(2, 3, 6, 9, 13);
+        AtomicInteger failedBatches=new AtomicInteger();
+
+        // HUMAN VARIANTS ARE NOT INCLUDED AS THEY ARE ALREADY INDEXED AS CLINVAR VARIANTS.
+        // The legacy keys are kept so no species currently indexed can be dropped, and every other
+        // searchable species is added so a newly searchable species is not silently skipped here.
+        Set<Integer> speciesKeys = new LinkedHashSet<>(Arrays.asList(2, 3, 6, 9, 13));
+        for (int key : SpeciesType.getSpeciesTypeKeys()) {
+            if (key != 0 && SpeciesType.isSearchable(key)) {
+                speciesKeys.add(key);
+            }
+        }
+        speciesKeys.remove(SpeciesType.HUMAN);
+        System.out.println("Indexing variants for species keys: " + speciesKeys);
+        log.info("Indexing variants for species keys: " + speciesKeys);
 
         for (int speciesTypeKey : speciesKeys) {
-        //int speciesTypeKey=3;
             String species = SpeciesType.getCommonName(speciesTypeKey);
             System.out.println("Processing " + species + " variants...");
 
-            List<edu.mcw.rgd.datamodel.Map> maps = mapDAO.getMaps(speciesTypeKey);
+            // ACTIVE NCBI assemblies only - getMaps() also returns retired assemblies
+            List<edu.mcw.rgd.datamodel.Map> maps = mapDAO.getActiveMaps(speciesTypeKey, "NCBI");
             for (edu.mcw.rgd.datamodel.Map map : maps) {
                 int mapKey = map.getKey();
                 List<Chromosome> chromosomes = mapDAO.getChromosomes(mapKey);
@@ -727,26 +743,33 @@ public class IndexDAO extends AbstractDAO {
                     List<Integer> variantIds = variantDao.getUniqueVariantsIds(chr.getChromosome(), mapKey, speciesTypeKey);
                     if (variantIds == null || variantIds.isEmpty()) continue;
 
-                    Collection<List<Integer>> batches=new ArrayList<>();
+                    List<List<Integer>> batches;
                     try {
                         batches = split(variantIds, 500);
                     } catch (Exception e) {
                         System.err.println("Failed to split variant IDs for mapKey " + mapKey + ": " + e.getMessage());
+                        log.error("Failed to split variant IDs for mapKey " + mapKey, e);
                         continue;
                     }
 
                     for (List<Integer> batch : batches) {
-                        Runnable thread=new VariantIndexingThread(batch, mapKey);
-                        executor.execute(thread);
+                        executor.execute(new VariantIndexingThread(batch, mapKey, failedBatches));
                     }
                 }
             }
         }
 
-
-// Shutdown the executor
+        // Shutdown the executor and WAIT without burning a core on a spin loop
         executor.shutdown();
-        while (!executor.isTerminated()){}
+        if (!executor.awaitTermination(2, TimeUnit.DAYS)) {
+            executor.shutdownNow();
+            throw new Exception("Variant indexing did not finish within 2 days - ABORTING");
+        }
+        if (failedBatches.get() > 0) {
+            String msg = "WARNING: " + failedBatches.get() + " variant batches FAILED - the variant index is INCOMPLETE. See the log for details.";
+            System.out.println(msg);
+            log.warn(msg);
+        }
         System.out.println("All variant indexing tasks completed.");
 
     }
@@ -844,7 +867,8 @@ public class IndexDAO extends AbstractDAO {
         List<List<Integer>> batches= new ArrayList<>();
         for(int fromIndex=0; fromIndex<objs.size(); fromIndex+=size){
             int toIndex=Math.min(fromIndex+size, objs.size());
-            batches.add( objs.subList(fromIndex, toIndex));
+            // COPY the sublist: a subList view keeps the whole backing list alive for as long as the batch is queued
+            batches.add(new ArrayList<>(objs.subList(fromIndex, toIndex)));
         }
         return batches;
     }

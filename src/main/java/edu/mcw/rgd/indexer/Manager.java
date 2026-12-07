@@ -206,12 +206,26 @@ public class Manager {
                         models.getModelIndexObjects(3, 5);
                         System.out.println("Indexing models is DONE!!");
                     }
-                    case "Variant" -> { // all species variants
-                        System.out.println("Running Variant General Search Indexer ....");
+                    // ALL SPECIES variants EXCEPT human - human variants are already indexed as ClinVar
+                    // variants by the "Variants" option above. "Variant" is kept only as a deprecated
+                    // alias because existing scripts still use it: it is one letter away from "Variants",
+                    // which is a completely different indexer writing to a completely different index.
+                    case "AllSpeciesVariants", "Variant" -> {
+                        if (arg.equals("Variant")) {
+                            String deprecated = "OPTION 'Variant' is DEPRECATED and easily confused with 'Variants' (ClinVar only). Please use 'AllSpeciesVariants'.";
+                            System.out.println(deprecated);
+                            log.warn(deprecated);
+                        }
+                        long variantStart = System.currentTimeMillis();
+                        System.out.println("Running All Species Variant Indexer ....");
+                        log.info("Running All Species Variant Indexer ....");
                         admin.createIndex("variant_mappings", "variant");
                         indexDAO.indexVariantsFromCarpenovoNewTableStructure();
+                        String variantDone = "All Species Variant Indexer DONE - " + Utils.formatElapsedTime(variantStart, System.currentTimeMillis());
+                        System.out.println(variantDone);
+                        log.info(variantDone);
                     }
-                    case "AITermMappings" -> { // all species variants
+                    case "AITermMappings" -> { // AI terms mapped to ontology terms
                          executor= new MyThreadPoolExecutor(10,10,0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>());
 
                         System.out.println("Running AI Term - Ontology Term Mapper Indexer ....");
@@ -262,6 +276,10 @@ public class Manager {
                         }
                     }
                     default -> {
+                        // never silently ignore an option: a typo used to be indistinguishable from a no-op run
+                        String unknown = "UNKNOWN OPTION '" + arg + "' - SKIPPED. Please see the USAGE for the valid OPTIONS.";
+                        System.out.println(unknown);
+                        log.warn(unknown);
                     }
                 }
             }
@@ -322,7 +340,11 @@ public class Manager {
                   "\n\t\tINDEX_NAME                           -    for example: search or chromosome etc" +
                   "\n\t\tENV_OPT                              -   dev/test/cur only one" +
                   "\n\t\tOPTIONS                              -   options must be SPACE seperated and must provide atleast ONE OPTION from below OPTIONS List and case sensitive" +
-                  "\n\t\tOPTIONS LIST                         -   [ObjectSearch, Chromosomes, Models, Variants, GenomeInfo, Phenominer, GViewer]";
+                  "\n\t\tOPTIONS LIST                         -   [Genes, Qtls, Strains, Sslps, GenomicElements, Annotations, Reference," +
+                  "\n\t\t                                          Variants (ClinVar variants ONLY), AlleleVariants (RGD allele variants)," +
+                  "\n\t\t                                          AllSpeciesVariants (all species EXCEPT human), Chromosomes, GenomeInfo," +
+                  "\n\t\t                                          Phenominer, Models, AITermMappings, ExpressionGene, ExpressionStudy," +
+                  "\n\t\t                                          ExpressionData, GViewer]";
     }
     public String getClusterHealth(String index) throws Exception {
 
