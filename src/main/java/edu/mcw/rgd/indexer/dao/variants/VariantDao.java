@@ -36,7 +36,7 @@ public class VariantDao extends AbstractDAO {
 
         String csTable=getConScoreTable(mapKey,null);
         String sql="select v.*,vmd.*, vsd.*,vt.*, p.prediction ,gl.gene_symbols as region_name, g.rgd_id as gene_rgd_id," +
-                " g.gene_symbol_lc as gene_symbol_lc, md.strand as strand " ;
+                " g.gene_symbol_lc as gene_symbol_lc, md.strand as strand, s.analysis_name " ;
 
         if(!csTable.equals("")){
             sql+=" , cs.score ";
@@ -44,6 +44,7 @@ public class VariantDao extends AbstractDAO {
         sql+=   " from variant v " +
                 " left outer join variant_map_data vmd on (vmd.rgd_id=v.rgd_id) " +
                 " left outer join variant_sample_detail vsd on (vsd.rgd_id=v.rgd_id) " +
+                " left outer join sample s on (vsd.sample_id=s.sample_id) " +
                 " left outer join variant_transcript vt on ( v.rgd_id=vt.variant_rgd_id )  " +
                 " left outer join transcripts t on (t.transcript_rgd_id=vt.transcript_rgd_id) " +
                 " left outer join genes g on (g.rgd_id=t.gene_rgd_id) " +
